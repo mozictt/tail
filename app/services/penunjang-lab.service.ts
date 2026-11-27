@@ -132,6 +132,10 @@ export const PenunjangLabService = () => {
       kesanLab: payload.kesanLab?.trim() || undefined,
       tindakanIds: payload.tindakanIds.map(Number),
       tandaiSelesaiInput: Boolean(payload.tandaiSelesaiInput),
+      idempotencyKey: payload.idempotencyKey?.trim() || undefined,
+      expectedBillingVersion: payload.expectedBillingVersion
+        ? Number(payload.expectedBillingVersion)
+        : undefined,
       ...(payload.hasilInputs ? { hasilInputs: payload.hasilInputs } : {}),
     };
 

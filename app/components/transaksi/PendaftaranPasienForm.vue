@@ -3,6 +3,8 @@ import { computed, ref, watch } from "vue";
 import {
   Baby,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   HelpCircle,
   RotateCcw,
   Search,
@@ -10,6 +12,7 @@ import {
 } from "lucide-vue-next";
 import FlatpickrDate from "@/components/ui/FlatpickrDate.vue";
 import UiAutocompleteWilayah from "@/components/ui/AutocompleteWilayah.vue";
+import { useToast } from "@/composables/useToast";
 import {
   HUBUNGAN_PJ_OPTIONS,
   JENIS_IDENTITAS_OPTIONS,
@@ -19,16 +22,10 @@ import {
   type HubunganPenanggungJawab,
   type PasienItem,
 } from "@/types/simrs";
-import { useTenantSettingsStore } from "@/stores/tenant-settings";
-import { usePermission } from "@/composables/usePermission";
-import { useSlugRoute } from "@/composables/useSlugRoute";
-import { NO_RM_PRESET_OPTIONS } from "@/utils/format-no-rm.util";
 
 export interface UnifiedPasienFormState {
   selectedPasienId: number | null;
-  rmMode: "auto" | "manual";
   noRm: string;
-  formatNoRm: string;
   isBayiBaruLahir: boolean;
   isIdentitasTidakDiketahui: boolean;
   jenisIdentitas: JenisIdentitas;
@@ -61,24 +58,32 @@ const emit = defineEmits<{
   (e: "open-picker"): void;
   (e: "reset-to-new"): void;
   (e: "clear-error", key: string): void;
+  (e: "set-error", key: string, message: string): void;
 }>();
 
-const tenantSettingsStore = useTenantSettingsStore();
-const { canRead } = usePermission();
-const { slugPath } = useSlugRoute();
+const { showToast } = useToast();
 
 const isExistingMode = computed(() => Boolean(props.form.selectedPasienId));
 const showExtraSection = ref(false);
-const canOpenSettings = computed(() => canRead("/pengaturan", "Pengaturan"));
 
-const tenantNoRmModelLabel = computed(() => {
-  const noRm = tenantSettingsStore.noRm;
-  if (noRm.mode === "PRESET") {
-    const preset = NO_RM_PRESET_OPTIONS.find((item) => item.kode === noRm.presetKode);
-    if (preset) return preset.label;
+const nikLength = computed(() => props.form.nik.trim().length);
+const isNikValid = computed(() => /^\d{16}$/.test(props.form.nik.trim()));
+
+const handleNikInput = () => {
+  emit("clear-error", "newNik");
+};
+
+const handleNikBlur = () => {
+  if (isExistingMode.value || props.form.jenisIdentitas !== JenisIdentitas.KTP) {
+    return;
   }
-  return `Kustom ${noRm.jumlahDigit} Digit`;
-});
+  const trimmed = props.form.nik.trim();
+  if (trimmed && !/^\d{16}$/.test(trimmed)) {
+    const msg = "NIK harus terdiri dari tepat 16 digit angka";
+    emit("set-error", "newNik", msg);
+    showToast(msg, "error");
+  }
+};
 
 watch(
   () => [props.selectedPasien, props.form.namaPj, props.form.alamatSamaKtp] as const,
@@ -105,12 +110,12 @@ watch(
 </script>
 
 <template>
-  <div class="bg-base-100 border border-base-content/10 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">
+  <div class="bg-base-100 border border-base-content/10 rounded-2xl p-4 sm:p-6 shadow-xs space-y-5">
     <!-- Header & Toolbar Pemilih Pasien Lama -->
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-base-content/10">
-      <div class="flex items-center gap-2.5 flex-wrap">
-        <div class="w-8 h-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
-          <UserRound class="w-4 h-4" />
+    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-base-content/10">
+      <div class="flex items-start sm:items-center gap-3 flex-wrap">
+        <div class="w-9 h-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+          <UserRound class="w-4.5 h-4.5" />
         </div>
         <div>
           <div class="flex items-center gap-2 flex-wrap">
@@ -119,23 +124,23 @@ watch(
             </h2>
             <span
               v-if="isExistingMode"
-              class="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-lg bg-emerald-500/10 text-emerald-600 border border-emerald-500/25"
+              class="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 border border-emerald-500/25"
             >
               <CheckCircle2 class="w-3.5 h-3.5" />
               Pasien Lama • RM {{ form.noRm }}
             </span>
             <span
               v-else
-              class="text-[11px] font-bold px-2.5 py-0.5 rounded-lg bg-sky-500/10 text-sky-600 border border-sky-500/25"
+              class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-sky-500/10 text-sky-600 border border-sky-500/25"
             >
-              Mode Pasien Baru
+              Pasien Baru (No. RM Otomatis)
             </span>
           </div>
-          <p class="text-[11px] text-base-content/60 mt-0.5">
+          <p class="text-xs text-base-content/60 mt-0.5">
             {{
               isExistingMode
-                ? "Seluruh data identitas terisi otomatis dari Rekam Medis. Klik Reset bila ingin mendaftarkan pasien baru."
-                : "Isi langsung formulir di bawah untuk pasien baru, atau klik Cari Pasien Lama untuk mengisi otomatis."
+                ? "Data identitas dimuat dari Rekam Medis. Klik Reset untuk mendaftarkan pasien baru."
+                : "Lengkapi data pasien baru atau cari pasien lama yang sudah pernah berkunjung."
             }}
           </p>
         </div>
@@ -149,7 +154,7 @@ watch(
           @click="emit('reset-to-new')"
         >
           <RotateCcw class="w-3.5 h-3.5" />
-          <span>Reset / Pasien Baru</span>
+          <span>Pasien Baru</span>
         </button>
 
         <button
@@ -160,138 +165,88 @@ watch(
         >
           <span v-if="loadingDetail" class="loading loading-spinner loading-xs"></span>
           <Search v-else class="w-3.5 h-3.5" />
-          <span>{{ isExistingMode ? "Ganti Pasien Lama" : "Pilih Pasien Lama" }}</span>
+          <span>{{ isExistingMode ? "Ganti Pasien Lama" : "Cari Pasien Lama" }}</span>
         </button>
       </div>
     </div>
 
-    <!-- Toggle Khusus Bayi / Tanpa Identitas -->
-    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+    <!-- Banner No. RM untuk Pasien Lama -->
+    <div
+      v-if="isExistingMode"
+      class="rounded-xl bg-emerald-500/5 border border-emerald-500/20 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs"
+    >
+      <span class="font-semibold text-base-content/75">
+        Nomor Rekam Medis Terpilih
+      </span>
+      <span class="font-mono font-extrabold text-sm text-emerald-700 dark:text-emerald-400">
+        {{ form.noRm }}
+      </span>
+    </div>
+
+    <!-- Toggle Khusus Bayi / Tanpa Identitas (hanya mode pasien baru) -->
+    <div v-else class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
       <label
-        class="p-2.5 rounded-xl bg-base-200/35 border border-base-content/10 flex items-center justify-between gap-2"
-        :class="isExistingMode ? 'opacity-75 cursor-not-allowed' : 'cursor-pointer'"
+        class="p-3 rounded-xl border transition flex items-center justify-between gap-2 cursor-pointer"
+        :class="
+          form.isBayiBaruLahir
+            ? 'bg-sky-500/10 border-sky-500/35'
+            : 'bg-base-200/35 border-base-content/10 hover:border-base-content/25'
+        "
       >
-        <span class="font-bold flex items-center gap-1.5">
-          <Baby class="w-4 h-4 text-sky-600" />
-          Bayi Baru Lahir (belum ber-NIK)
+        <span class="font-bold flex items-center gap-2">
+          <Baby class="w-4 h-4 text-sky-600 shrink-0" />
+          <span>Bayi Baru Lahir (belum ber-NIK)</span>
         </span>
         <input
           v-model="form.isBayiBaruLahir"
           type="checkbox"
-          :disabled="isExistingMode"
           class="toggle toggle-info toggle-sm"
         />
       </label>
 
       <label
-        class="p-2.5 rounded-xl bg-base-200/35 border border-base-content/10 flex items-center justify-between gap-2"
-        :class="isExistingMode ? 'opacity-75 cursor-not-allowed' : 'cursor-pointer'"
+        class="p-3 rounded-xl border transition flex items-center justify-between gap-2 cursor-pointer"
+        :class="
+          form.isIdentitasTidakDiketahui
+            ? 'bg-amber-500/10 border-amber-500/35'
+            : 'bg-base-200/35 border-base-content/10 hover:border-base-content/25'
+        "
       >
-        <span class="font-bold flex items-center gap-1.5">
-          <HelpCircle class="w-4 h-4 text-amber-600" />
-          IGD Tanpa Identitas (Mr./Mrs. X)
+        <span class="font-bold flex items-center gap-2">
+          <HelpCircle class="w-4 h-4 text-amber-600 shrink-0" />
+          <span>IGD Tanpa Identitas (Mr./Mrs. X)</span>
         </span>
         <input
           v-model="form.isIdentitasTidakDiketahui"
           type="checkbox"
-          :disabled="isExistingMode"
           class="toggle toggle-warning toggle-sm"
         />
       </label>
     </div>
 
-    <!-- Grid Form Terpadu -->
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-      <template v-if="isExistingMode">
-        <div>
-          <label class="block text-xs font-bold text-base-content/80 mb-1.5">
-            Nomor Rekam Medis (No. RM)
-          </label>
-          <input
-            :value="form.noRm"
-            type="text"
-            readonly
-            class="input input-bordered w-full rounded-xl h-11 text-sm font-mono font-bold bg-base-200/60"
-          />
-        </div>
-      </template>
-
-      <template v-else>
-        <div>
-          <label class="block text-xs font-bold text-base-content/80 mb-1.5">
-            Penomoran Rekam Medis (No. RM)
-          </label>
-          <select
-            v-model="form.rmMode"
-            class="select select-bordered w-full rounded-xl h-11 text-sm"
-          >
-            <option value="auto">Otomatis Sistem</option>
-            <option value="manual">Input Manual</option>
-          </select>
-        </div>
-
-        <div v-if="form.rmMode === 'auto'">
-          <div class="flex items-center justify-between gap-2 mb-1.5">
-            <label class="block text-xs font-bold text-base-content/80">
-              Format Auto No. RM
-            </label>
-            <NuxtLink
-              v-if="canOpenSettings"
-              :to="slugPath('/pengaturan')"
-              class="text-[11px] font-bold text-primary hover:underline"
-            >
-              Atur di Setting
-            </NuxtLink>
-          </div>
-
-          <select
-            v-if="tenantSettingsStore.allowFormOverrideNoRm"
-            v-model="form.formatNoRm"
-            class="select select-bordered w-full rounded-xl h-11 text-sm"
-          >
-            <option value="">
-              Sesuai Setting Tenant ({{ tenantNoRmModelLabel }} • {{ tenantSettingsStore.noRmPreview }})
-            </option>
-            <option
-              v-for="opt in NO_RM_PRESET_OPTIONS"
-              :key="opt.kode"
-              :value="opt.kode"
-            >
-              {{ opt.label }} ({{ opt.kode }})
-            </option>
-          </select>
-
-          <div
-            v-else
-            class="h-11 px-3.5 rounded-xl bg-base-200/60 border border-base-content/15 flex items-center justify-between gap-2 text-sm"
-          >
-            <span class="font-semibold text-base-content/80 truncate">
-              {{ tenantNoRmModelLabel }}
-            </span>
-            <code class="font-mono font-extrabold text-xs px-2 py-0.5 rounded-md bg-primary/10 text-primary shrink-0">
-              {{ tenantSettingsStore.noRmPreview }}
-            </code>
-          </div>
-        </div>
-
-        <div v-else>
-          <label class="block text-xs font-bold text-base-content/80 mb-1.5">
-            Nomor RM Manual <span class="text-error">*</span>
-          </label>
-          <input
-            v-model="form.noRm"
-            type="text"
-            maxlength="30"
-            placeholder="Contoh: 00001234"
-            class="input input-bordered w-full rounded-xl h-11 text-sm font-mono"
-            :class="{ 'border-error': errors.newNoRm }"
-            @input="emit('clear-error', 'newNoRm')"
-          />
-          <span v-if="errors.newNoRm" class="text-xs text-error font-semibold mt-1 block">
-            {{ errors.newNoRm }}
-          </span>
-        </div>
-      </template>
+    <!-- Grid Form Identitas Pasien -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      <div>
+        <label class="block text-xs font-bold text-base-content/80 mb-1.5">
+          Nama Lengkap <span class="text-error">*</span>
+        </label>
+        <input
+          v-model="form.namaLengkap"
+          type="text"
+          maxlength="150"
+          :readonly="isExistingMode"
+          placeholder="Nama pasien sesuai identitas"
+          class="input input-bordered w-full rounded-xl h-11 text-sm"
+          :class="[
+            errors.namaLengkap ? 'border-error ring-1 ring-error/25' : '',
+            isExistingMode ? 'bg-base-200/60 font-semibold' : '',
+          ]"
+          @input="emit('clear-error', 'namaLengkap')"
+        />
+        <span v-if="errors.namaLengkap" class="text-xs text-error font-semibold mt-1 block">
+          {{ errors.namaLengkap }}
+        </span>
+      </div>
 
       <div>
         <label class="block text-xs font-bold text-base-content/80 mb-1.5">
@@ -301,6 +256,7 @@ watch(
           v-model="form.jenisIdentitas"
           :disabled="isExistingMode"
           class="select select-bordered w-full rounded-xl h-11 text-sm"
+          @change="emit('clear-error', 'newNik')"
         >
           <option v-for="opt in JENIS_IDENTITAS_OPTIONS" :key="opt.value" :value="opt.value">
             {{ opt.label }}
@@ -309,21 +265,36 @@ watch(
       </div>
 
       <div v-if="form.jenisIdentitas === JenisIdentitas.KTP">
-        <label class="block text-xs font-bold text-base-content/80 mb-1.5">
-          NIK (16 Digit)
-        </label>
+        <div class="flex items-center justify-between gap-2 mb-1.5">
+          <label class="block text-xs font-bold text-base-content/80">
+            NIK (16 Digit)
+          </label>
+          <span
+            v-if="!isExistingMode && nikLength > 0"
+            class="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full"
+            :class="
+              isNikValid
+                ? 'bg-emerald-500/15 text-emerald-600'
+                : 'bg-amber-500/15 text-amber-600'
+            "
+          >
+            {{ nikLength }}/16 digit
+          </span>
+        </div>
         <input
           v-model="form.nik"
           type="text"
+          inputmode="numeric"
           maxlength="16"
           :readonly="isExistingMode"
-          placeholder="16 digit angka NIK"
+          placeholder="Masukkan tepat 16 digit angka NIK"
           class="input input-bordered w-full rounded-xl h-11 text-sm font-mono"
           :class="[
-            errors.newNik ? 'border-error' : '',
+            errors.newNik ? 'border-error ring-1 ring-error/25' : '',
             isExistingMode ? 'bg-base-200/60' : '',
           ]"
-          @input="emit('clear-error', 'newNik')"
+          @input="handleNikInput"
+          @blur="handleNikBlur"
         />
         <span v-if="errors.newNik" class="text-xs text-error font-semibold mt-1 block">
           {{ errors.newNik }}
@@ -347,39 +318,26 @@ watch(
 
       <div>
         <label class="block text-xs font-bold text-base-content/80 mb-1.5">
-          Nama Lengkap <span class="text-error">*</span>
-        </label>
-        <input
-          v-model="form.namaLengkap"
-          type="text"
-          maxlength="150"
-          :readonly="isExistingMode"
-          placeholder="Nama pasien sesuai identitas"
-          class="input input-bordered w-full rounded-xl h-11 text-sm"
-          :class="[
-            errors.namaLengkap ? 'border-error' : '',
-            isExistingMode ? 'bg-base-200/60 font-semibold' : '',
-          ]"
-          @input="emit('clear-error', 'namaLengkap')"
-        />
-        <span v-if="errors.namaLengkap" class="text-xs text-error font-semibold mt-1 block">
-          {{ errors.namaLengkap }}
-        </span>
-      </div>
-
-      <div>
-        <label class="block text-xs font-bold text-base-content/80 mb-1.5">
           Jenis Kelamin <span class="text-error">*</span>
         </label>
-        <select
-          v-model="form.jenisKelamin"
-          :disabled="isExistingMode"
-          class="select select-bordered w-full rounded-xl h-11 text-sm"
-        >
-          <option v-for="opt in JENIS_KELAMIN_OPTIONS" :key="opt.value" :value="opt.value">
+        <div class="grid grid-cols-2 gap-2 h-11">
+          <button
+            v-for="opt in JENIS_KELAMIN_OPTIONS"
+            :key="opt.value"
+            type="button"
+            :disabled="isExistingMode"
+            class="rounded-xl border text-xs font-bold transition flex items-center justify-center"
+            :class="[
+              form.jenisKelamin === opt.value
+                ? 'border-primary bg-primary/10 text-primary shadow-xs'
+                : 'border-base-content/15 bg-base-100 text-base-content/75 hover:border-primary/40',
+              isExistingMode ? 'opacity-80 cursor-not-allowed' : '',
+            ]"
+            @click="form.jenisKelamin = opt.value"
+          >
             {{ opt.label }}
-          </option>
-        </select>
+          </button>
+        </div>
       </div>
 
       <div>
@@ -415,15 +373,16 @@ watch(
         <input
           v-model="form.noTelepon"
           type="text"
+          inputmode="tel"
           maxlength="20"
           :readonly="isExistingMode"
           placeholder="081234567890"
-          class="input input-bordered w-full rounded-xl h-11 text-sm"
+          class="input input-bordered w-full rounded-xl h-11 text-sm font-mono"
           :class="{ 'bg-base-200/60': isExistingMode }"
         />
       </div>
 
-      <div>
+      <div class="sm:col-span-2">
         <label class="block text-xs font-bold text-base-content/80 mb-1.5">
           Kelurahan / Kecamatan
         </label>
@@ -453,17 +412,21 @@ watch(
     </div>
 
     <!-- Section Tambahan: Domisili & Penanggung Jawab -->
-    <div class="pt-2 border-t border-base-content/10">
+    <div class="pt-3 border-t border-base-content/10">
       <button
         type="button"
-        class="btn btn-ghost btn-xs rounded-lg text-primary font-bold"
+        class="btn btn-ghost btn-xs rounded-lg text-primary font-bold gap-1"
         @click="showExtraSection = !showExtraSection"
       >
-        {{
-          showExtraSection
-            ? "Sembunyikan Domisili & Penanggung Jawab"
-            : "+ Domisili & Penanggung Jawab (Opsional)"
-        }}
+        <ChevronUp v-if="showExtraSection" class="w-3.5 h-3.5" />
+        <ChevronDown v-else class="w-3.5 h-3.5" />
+        <span>
+          {{
+            showExtraSection
+              ? "Sembunyikan Domisili & Penanggung Jawab"
+              : "Domisili & Penanggung Jawab (Opsional)"
+          }}
+        </span>
       </button>
 
       <div v-if="showExtraSection" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 mt-3">
@@ -535,7 +498,7 @@ watch(
             maxlength="20"
             :readonly="isExistingMode"
             placeholder="08..."
-            class="input input-bordered w-full rounded-xl h-11 text-sm"
+            class="input input-bordered w-full rounded-xl h-11 text-sm font-mono"
             :class="{ 'bg-base-200/60': isExistingMode }"
           />
         </div>
@@ -543,4 +506,3 @@ watch(
     </div>
   </div>
 </template>
-

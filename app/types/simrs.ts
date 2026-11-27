@@ -1422,6 +1422,27 @@ export enum JenisPerpindahanUnit {
   BATAL_RANAP = "BATAL_RANAP",
 }
 
+export enum SkemaKelasRanap {
+  SESUAI_HAK = "SESUAI_HAK",
+  TITIP_KELAS = "TITIP_KELAS",
+  NAIK_KELAS_APS = "NAIK_KELAS_APS",
+  NAIK_KELAS_MEDIS = "NAIK_KELAS_MEDIS",
+  TURUN_KELAS = "TURUN_KELAS",
+}
+
+export type MutasiFlowMode =
+  | "MUTASI_RAJAL"
+  | "ADMISI_RANAP"
+  | "PINDAH_BED"
+  | "MUTASI_RANAP"
+  | "GANTI_DPJP";
+
+export type RajalMutasiIntensi = "KONSUL" | "KOREKSI";
+
+export type StatusBedAsalKeluar =
+  | StatusKetersediaanBed.PEMBERSIHAN
+  | StatusKetersediaanBed.KOSONG;
+
 export enum CaraMasukPasien {
   DATANG_SENDIRI = "DATANG_SENDIRI",
   RUJUKAN_FKTP = "RUJUKAN_FKTP",
@@ -1479,6 +1500,14 @@ export const JENIS_PERPINDAHAN_UNIT_OPTIONS: SelectOption<JenisPerpindahanUnit>[
   { value: JenisPerpindahanUnit.PINDAH_BED, label: "Pindah Tempat Tidur" },
   { value: JenisPerpindahanUnit.GANTI_DPJP, label: "Ganti DPJP" },
   { value: JenisPerpindahanUnit.BATAL_RANAP, label: "Batal Rawat Inap" },
+];
+
+export const SKEMA_KELAS_RANAP_OPTIONS: SelectOption<SkemaKelasRanap>[] = [
+  { value: SkemaKelasRanap.SESUAI_HAK, label: "Sesuai Hak Kelas Penjamin" },
+  { value: SkemaKelasRanap.TITIP_KELAS, label: "Titip Kelas (Hak Penjamin Tetap)" },
+  { value: SkemaKelasRanap.NAIK_KELAS_APS, label: "Naik Kelas (Atas Permintaan Sendiri / APS)" },
+  { value: SkemaKelasRanap.NAIK_KELAS_MEDIS, label: "Indikasi Medis (ICU / Isolasi / Khusus)" },
+  { value: SkemaKelasRanap.TURUN_KELAS, label: "Turun Kelas Perawatan" },
 ];
 
 export const ACTIVE_KUNJUNGAN_STATUSES: ReadonlySet<string> = new Set([
@@ -1630,6 +1659,7 @@ export interface PendaftaranKelasSummary {
   id: number;
   kode: string;
   nama: string;
+  urutan?: number;
 }
 
 export interface PendaftaranBedSummary {
@@ -1833,6 +1863,7 @@ export interface QueryPendaftaranParams {
   page?: number;
   limit?: number;
   search?: string;
+  pasienId?: number;
   tanggalDari?: string;
   tanggalSampai?: string;
   jenisLayanan?: JenisLayananPendaftaran | "";
@@ -1841,6 +1872,8 @@ export interface QueryPendaftaranParams {
   penjaminId?: number;
   jenisPenjamin?: JenisPenjamin | "";
   statusKunjungan?: StatusKunjungan | "";
+  excludeStatusKunjungan?: StatusKunjungan | "";
+  statusPembayaran?: StatusPembayaranKunjungan | "";
   aktifSaja?: boolean | "";
   sortBy?: PendaftaranSortField;
   sortType?: "ASC" | "DESC";
@@ -2031,6 +2064,46 @@ export interface ResolveTarifParams {
   penjaminId?: number;
   kelasId?: number;
   tanggal?: string;
+}
+
+export interface QueryKatalogTarifParams {
+  page?: number;
+  limit?: number;
+  search?: string;
+  jenisTarif?: JenisTarif | "";
+  unitId?: number;
+  penjaminId?: number;
+  kelasId?: number;
+  tanggal?: string;
+}
+
+export interface TarifKatalogItem {
+  id: number;
+  kode: string;
+  nama: string;
+  jenisTarif: JenisTarif;
+  kelompokTarif?: string | null;
+  satuan: string;
+  atributKhusus?: TarifAtributKhusus | null;
+  tarifTersedia: boolean;
+  tarifEfektif: {
+    jasaSarana: number;
+    bhp: number;
+    jasaDokter: number;
+    jasaNakes: number;
+    totalTarif: number;
+  } | null;
+  skorKecocokan: number | null;
+  keteranganKecocokan: string;
+  ruleMatched?: {
+    id: number;
+    unitId?: number | null;
+    unit?: { id: number; kode: string; nama: string } | null;
+    penjaminId?: number | null;
+    penjamin?: { id: number; kode: string; nama: string } | null;
+    kelasId?: number | null;
+    kelas?: { id: number; kode: string; nama: string } | null;
+  } | null;
 }
 
 export interface TarifResolveResult {
@@ -2409,6 +2482,8 @@ export interface CreatePenunjangLabPayload {
     catatan?: string | null;
   }>;
   tandaiSelesaiInput?: boolean;
+  idempotencyKey?: string;
+  expectedBillingVersion?: number;
 }
 
 export interface SaveHasilPenunjangLabPayload {
@@ -2445,4 +2520,512 @@ export interface QueryPenunjangLabParams {
   isCito?: boolean | "";
   sortBy?: "id" | "noLab" | "waktuOrder" | "statusLab" | "totalTarif";
   sortType?: "ASC" | "DESC";
+}
+
+/* =========================
+   PELAYANAN KLINIS (ASESMEN PERAWAT & SOAP DOKTER) TYPES
+========================= */
+export enum TingkatKesadaran {
+  COMPOS_MENTIS = "COMPOS_MENTIS",
+  APATIS = "APATIS",
+  SOMNOLEN = "SOMNOLEN",
+  SOPOR = "SOPOR",
+  COMA = "COMA",
+}
+
+export enum RisikoJatuh {
+  TIDAK_BERISIKO = "TIDAK_BERISIKO",
+  RENDAH = "RENDAH",
+  SEDANG = "SEDANG",
+  TINGGI = "TINGGI",
+}
+
+export const TINGKAT_KESADARAN_OPTIONS: SelectOption<TingkatKesadaran>[] = [
+  { value: TingkatKesadaran.COMPOS_MENTIS, label: "Compos Mentis (Sadar Penuh)" },
+  { value: TingkatKesadaran.APATIS, label: "Apatis" },
+  { value: TingkatKesadaran.SOMNOLEN, label: "Somnolen" },
+  { value: TingkatKesadaran.SOPOR, label: "Sopor" },
+  { value: TingkatKesadaran.COMA, label: "Koma" },
+];
+
+export const RISIKO_JATUH_OPTIONS: SelectOption<RisikoJatuh>[] = [
+  { value: RisikoJatuh.TIDAK_BERISIKO, label: "Tidak Berisiko" },
+  { value: RisikoJatuh.RENDAH, label: "Risiko Rendah" },
+  { value: RisikoJatuh.SEDANG, label: "Risiko Sedang" },
+  { value: RisikoJatuh.TINGGI, label: "Risiko Tinggi" },
+];
+
+export interface AsesmenPerawatItem {
+  id: number;
+  pendaftaranId: number;
+  perawatId?: number | null;
+  namaPerawat?: string | null;
+  waktuAsesmen?: string | null;
+  keluhanUtama?: string | null;
+  riwayatPenyakitSekarang?: string | null;
+  riwayatAlergi?: string | null;
+  tekananDarahSistolik?: number | null;
+  tekananDarahDiastolik?: number | null;
+  nadi?: number | null;
+  suhuTubuh?: number | null;
+  pernapasan?: number | null;
+  spo2?: number | null;
+  beratBadan?: number | null;
+  tinggiBadan?: number | null;
+  kesadaran?: TingkatKesadaran | null;
+  skalaNyeri?: number | null;
+  risikoJatuh?: RisikoJatuh | null;
+  catatanKeperawatan?: string | null;
+  updatedAt?: string | null;
+}
+
+export interface SaveAsesmenPerawatPayload {
+  keluhanUtama?: string;
+  riwayatPenyakitSekarang?: string;
+  riwayatAlergi?: string;
+  tekananDarahSistolik?: number | null;
+  tekananDarahDiastolik?: number | null;
+  nadi?: number | null;
+  suhuTubuh?: number | null;
+  pernapasan?: number | null;
+  spo2?: number | null;
+  beratBadan?: number | null;
+  tinggiBadan?: number | null;
+  kesadaran?: TingkatKesadaran | "";
+  skalaNyeri?: number | null;
+  risikoJatuh?: RisikoJatuh | "";
+  catatanKeperawatan?: string;
+}
+
+export interface SoapDokterItem {
+  id: number;
+  pendaftaranId: number;
+  dokterId?: number | null;
+  namaDokter?: string | null;
+  waktuPemeriksaan?: string | null;
+  subjective: string;
+  objective: string;
+  assessment: string;
+  kodeIcd10?: string | null;
+  plan: string;
+  instruksiTindakLanjut?: string | null;
+  createdAt?: string | null;
+}
+
+export interface SaveSoapDokterPayload {
+  subjective: string;
+  objective: string;
+  assessment: string;
+  kodeIcd10?: string;
+  plan: string;
+  instruksiTindakLanjut?: string;
+  tandaiDalamPelayanan?: boolean;
+}
+
+export interface PelayananKlinisDetailResponse {
+  pendaftaranId: number;
+  asesmenPerawat?: AsesmenPerawatItem | null;
+  soapList: SoapDokterItem[];
+}
+
+export interface RiwayatKunjunganPasienItem extends PendaftaranItem {
+  ringkasanDiagnosa?: string | null;
+  ringkasanKeluhan?: string | null;
+}
+
+/* =========================
+   BILLING & KASIR TYPES
+========================= */
+export enum KategoriBillingItem {
+  REGISTRASI = "REGISTRASI",
+  TINDAKAN = "TINDAKAN",
+  LAB = "LAB",
+  RADIOLOGI = "RADIOLOGI",
+  FARMASI = "FARMASI",
+  AKOMODASI = "AKOMODASI",
+  BHP = "BHP",
+  ADMINISTRASI = "ADMINISTRASI",
+  LAINNYA = "LAINNYA",
+}
+
+export enum StatusBillingTagihan {
+  TERBUKA = "TERBUKA",
+  SEBAGIAN = "SEBAGIAN",
+  LUNAS = "LUNAS",
+  DITANGGUNG_PENJAMIN = "DITANGGUNG_PENJAMIN",
+  TUTUP = "TUTUP",
+}
+
+export enum StatusBillingItem {
+  AKTIF = "AKTIF",
+  VOID = "VOID",
+}
+
+export enum JenisTransaksiBilling {
+  PEMBAYARAN = "PEMBAYARAN",
+  DEPOSIT = "DEPOSIT",
+  REFUND = "REFUND",
+  PELUNASAN_KLAIM = "PELUNASAN_KLAIM",
+}
+
+export enum MetodePembayaranBilling {
+  TUNAI = "TUNAI",
+  QRIS = "QRIS",
+  TRANSFER = "TRANSFER",
+  EDC_DEBIT = "EDC_DEBIT",
+  EDC_KREDIT = "EDC_KREDIT",
+  PIUTANG_PENJAMIN = "PIUTANG_PENJAMIN",
+}
+
+export enum StatusBillingPembayaran {
+  SUKSES = "SUKSES",
+  BATAL = "BATAL",
+}
+
+export const KATEGORI_BILLING_OPTIONS: SelectOption<KategoriBillingItem>[] = [
+  { value: KategoriBillingItem.REGISTRASI, label: "Registrasi" },
+  { value: KategoriBillingItem.TINDAKAN, label: "Tindakan Medis" },
+  { value: KategoriBillingItem.LAB, label: "Laboratorium" },
+  { value: KategoriBillingItem.RADIOLOGI, label: "Radiologi" },
+  { value: KategoriBillingItem.FARMASI, label: "Farmasi / Obat" },
+  { value: KategoriBillingItem.AKOMODASI, label: "Akomodasi Kamar" },
+  { value: KategoriBillingItem.BHP, label: "BHP / Alkes" },
+  { value: KategoriBillingItem.ADMINISTRASI, label: "Administrasi" },
+  { value: KategoriBillingItem.LAINNYA, label: "Lainnya" },
+];
+
+export const STATUS_BILLING_TAGIHAN_OPTIONS: SelectOption<StatusBillingTagihan>[] = [
+  { value: StatusBillingTagihan.TERBUKA, label: "Terbuka (Belum Bayar)" },
+  { value: StatusBillingTagihan.SEBAGIAN, label: "Dibayar Sebagian" },
+  { value: StatusBillingTagihan.LUNAS, label: "Lunas" },
+  { value: StatusBillingTagihan.DITANGGUNG_PENJAMIN, label: "Ditanggung Penjamin" },
+  { value: StatusBillingTagihan.TUTUP, label: "Billing Dikunci" },
+];
+
+export const JENIS_TRANSAKSI_BILLING_OPTIONS: SelectOption<JenisTransaksiBilling>[] = [
+  { value: JenisTransaksiBilling.PEMBAYARAN, label: "Pembayaran Tagihan" },
+  { value: JenisTransaksiBilling.DEPOSIT, label: "Uang Muka / Deposit" },
+  { value: JenisTransaksiBilling.REFUND, label: "Pengembalian / Refund" },
+  { value: JenisTransaksiBilling.PELUNASAN_KLAIM, label: "Pelunasan Klaim" },
+];
+
+export const METODE_PEMBAYARAN_BILLING_OPTIONS: SelectOption<MetodePembayaranBilling>[] = [
+  { value: MetodePembayaranBilling.TUNAI, label: "Tunai (Cash)" },
+  { value: MetodePembayaranBilling.QRIS, label: "QRIS" },
+  { value: MetodePembayaranBilling.TRANSFER, label: "Transfer Bank" },
+  { value: MetodePembayaranBilling.EDC_DEBIT, label: "Kartu Debit (EDC)" },
+  { value: MetodePembayaranBilling.EDC_KREDIT, label: "Kartu Kredit (EDC)" },
+  { value: MetodePembayaranBilling.PIUTANG_PENJAMIN, label: "Piutang Penjamin" },
+];
+
+export interface MetodePembayaranConfig {
+  label: string;
+  shortLabel: string;
+  isNonTunai: boolean;
+  requiresCashReceived: boolean;
+  requiresReference: boolean;
+  referenceLabel: string;
+  referencePlaceholder: string;
+  supportsProvider: boolean;
+  supportsCardLast4: boolean;
+  providerOptions: string[];
+  allowedTransactionTypes: JenisTransaksiBilling[];
+}
+
+export const METODE_PEMBAYARAN_CONFIG: Record<
+  MetodePembayaranBilling,
+  MetodePembayaranConfig
+> = {
+  [MetodePembayaranBilling.TUNAI]: {
+    label: "Tunai (Cash)",
+    shortLabel: "Tunai",
+    isNonTunai: false,
+    requiresCashReceived: true,
+    requiresReference: false,
+    referenceLabel: "No. Referensi (Opsional)",
+    referencePlaceholder: "Opsional...",
+    supportsProvider: false,
+    supportsCardLast4: false,
+    providerOptions: [],
+    allowedTransactionTypes: [
+      JenisTransaksiBilling.PEMBAYARAN,
+      JenisTransaksiBilling.DEPOSIT,
+      JenisTransaksiBilling.REFUND,
+      JenisTransaksiBilling.PELUNASAN_KLAIM,
+    ],
+  },
+  [MetodePembayaranBilling.QRIS]: {
+    label: "QRIS",
+    shortLabel: "QRIS",
+    isNonTunai: true,
+    requiresCashReceived: false,
+    requiresReference: true,
+    referenceLabel: "No. Referensi / RRN QRIS",
+    referencePlaceholder: "Contoh: RRN / ID Transaksi QRIS",
+    supportsProvider: true,
+    supportsCardLast4: false,
+    providerOptions: ["QRIS BRI", "QRIS BCA", "QRIS Mandiri", "QRIS BNI", "Lainnya"],
+    allowedTransactionTypes: [
+      JenisTransaksiBilling.PEMBAYARAN,
+      JenisTransaksiBilling.DEPOSIT,
+      JenisTransaksiBilling.PELUNASAN_KLAIM,
+    ],
+  },
+  [MetodePembayaranBilling.TRANSFER]: {
+    label: "Transfer Bank",
+    shortLabel: "Transfer",
+    isNonTunai: true,
+    requiresCashReceived: false,
+    requiresReference: true,
+    referenceLabel: "No. Referensi / Kode Mutasi",
+    referencePlaceholder: "Nomor bukti transfer / mutasi bank",
+    supportsProvider: true,
+    supportsCardLast4: false,
+    providerOptions: ["BCA", "BRI", "Mandiri", "BNI", "BSI", "Lainnya"],
+    allowedTransactionTypes: [
+      JenisTransaksiBilling.PEMBAYARAN,
+      JenisTransaksiBilling.DEPOSIT,
+      JenisTransaksiBilling.REFUND,
+      JenisTransaksiBilling.PELUNASAN_KLAIM,
+    ],
+  },
+  [MetodePembayaranBilling.EDC_DEBIT]: {
+    label: "Kartu Debit (EDC)",
+    shortLabel: "EDC Debit",
+    isNonTunai: true,
+    requiresCashReceived: false,
+    requiresReference: true,
+    referenceLabel: "Approval Code / Trace No. EDC",
+    referencePlaceholder: "Contoh: APPR 123456 / Trace 0041",
+    supportsProvider: true,
+    supportsCardLast4: true,
+    providerOptions: ["EDC BCA", "EDC BRI", "EDC Mandiri", "EDC BNI", "Lainnya"],
+    allowedTransactionTypes: [
+      JenisTransaksiBilling.PEMBAYARAN,
+      JenisTransaksiBilling.DEPOSIT,
+    ],
+  },
+  [MetodePembayaranBilling.EDC_KREDIT]: {
+    label: "Kartu Kredit (EDC)",
+    shortLabel: "EDC Kredit",
+    isNonTunai: true,
+    requiresCashReceived: false,
+    requiresReference: true,
+    referenceLabel: "Approval Code / Trace No. EDC",
+    referencePlaceholder: "Contoh: APPR 654321 / Trace 0088",
+    supportsProvider: true,
+    supportsCardLast4: true,
+    providerOptions: ["EDC BCA", "EDC BRI", "EDC Mandiri", "EDC BNI", "Lainnya"],
+    allowedTransactionTypes: [
+      JenisTransaksiBilling.PEMBAYARAN,
+      JenisTransaksiBilling.DEPOSIT,
+    ],
+  },
+  [MetodePembayaranBilling.PIUTANG_PENJAMIN]: {
+    label: "Piutang Penjamin",
+    shortLabel: "Piutang",
+    isNonTunai: true,
+    requiresCashReceived: false,
+    requiresReference: true,
+    referenceLabel: "No. Klaim / Surat Jaminan",
+    referencePlaceholder: "Nomor pengajuan klaim / FPK",
+    supportsProvider: false,
+    supportsCardLast4: false,
+    providerOptions: [],
+    allowedTransactionTypes: [JenisTransaksiBilling.PELUNASAN_KLAIM],
+  },
+};
+
+export function getMetodePembayaranConfig(
+  metode?: string | null,
+): MetodePembayaranConfig {
+  if (metode && metode in METODE_PEMBAYARAN_CONFIG) {
+    return METODE_PEMBAYARAN_CONFIG[metode as MetodePembayaranBilling];
+  }
+  return METODE_PEMBAYARAN_CONFIG[MetodePembayaranBilling.TUNAI];
+}
+
+export interface SplitPaymentLegDraft {
+  tempId: string;
+  metodeBayar: MetodePembayaranBilling;
+  nominal: number;
+  uangDiterima: number;
+  noReferensi: string;
+  providerNonTunai: string;
+  customProvider: string;
+  cardLast4: string;
+  keterangan: string;
+  idempotencyKey: string;
+}
+
+export function getStatusBillingBadgeClass(status?: string | null): string {
+  switch (status) {
+    case StatusBillingTagihan.LUNAS:
+      return "bg-success/10 text-success border-success/25";
+    case StatusBillingTagihan.SEBAGIAN:
+      return "bg-warning/15 text-warning border-warning/30";
+    case StatusBillingTagihan.DITANGGUNG_PENJAMIN:
+      return "bg-info/10 text-info border-info/25";
+    case StatusBillingTagihan.TUTUP:
+      return "bg-secondary/10 text-secondary border-secondary/25";
+    case StatusBillingTagihan.TERBUKA:
+    default:
+      return "bg-error/10 text-error border-error/25";
+  }
+}
+
+export interface BillingItemRow {
+  id: number;
+  billingTagihanId: number;
+  pendaftaranId: number;
+  kategoriItem: KategoriBillingItem | string;
+  sourceModule: string;
+  sourceId?: number | null;
+  sourceDetailId?: number | null;
+  tindakanId?: number | null;
+  tarifLayananId?: number | null;
+  kodeItemSnapshot: string;
+  namaItemSnapshot: string;
+  satuanSnapshot: string;
+  unitId?: number | null;
+  namaUnitSnapshot?: string | null;
+  kelasId?: number | null;
+  namaKelasSnapshot?: string | null;
+  dokterPelaksanaId?: number | null;
+  namaDokterSnapshot?: string | null;
+  waktuTransaksi: string;
+  jasaSarana: number;
+  bhp: number;
+  jasaDokter: number;
+  jasaNakes: number;
+  hargaSatuan: number;
+  qty: number;
+  subtotalBruto: number;
+  diskonNominal: number;
+  subtotalNetto: number;
+  porsiPenjamin: number;
+  porsiPasien: number;
+  statusItem: StatusBillingItem | string;
+  alasanVoid?: string | null;
+  voidAt?: string | null;
+  keterangan?: string | null;
+}
+
+export interface BillingPembayaranItem {
+  id: number;
+  noKwitansi: string;
+  billingTagihanId: number;
+  pendaftaranId: number;
+  jenisTransaksi: JenisTransaksiBilling | string;
+  metodeBayar: MetodePembayaranBilling | string;
+  nominal: number;
+  uangDiterima: number;
+  uangKembalian: number;
+  noReferensi?: string | null;
+  keterangan?: string | null;
+  idempotencyKey?: string | null;
+  kasirId?: number | null;
+  namaKasirSnapshot?: string | null;
+  waktuBayar: string;
+  statusPembayaran: StatusBillingPembayaran | string;
+  alasanBatal?: string | null;
+  batalAt?: string | null;
+}
+
+export interface BillingTagihanItem {
+  id: number;
+  noBilling: string;
+  pendaftaranId: number;
+  pasienId: number;
+  totalBruto: number;
+  totalDiskon: number;
+  diskonHeader: number;
+  totalAdministrasi: number;
+  totalNetto: number;
+  totalDitanggungPenjamin: number;
+  totalBebanPasien: number;
+  totalDeposit: number;
+  totalTerbayarPasien: number;
+  sisaTagihanPasien: number;
+  statusBilling: StatusBillingTagihan | string;
+  isLocked: boolean;
+  waktuTutupBilling?: string | null;
+  catatan?: string | null;
+  version: number;
+  createdAt?: string;
+  updatedAt?: string;
+  pendaftaran?: PendaftaranItem | null;
+  pasien?: PendaftaranPasienSummary | null;
+  items?: BillingItemRow[];
+  pembayaranList?: BillingPembayaranItem[];
+  penjaminList?: PendaftaranPenjaminItem[];
+  pembayaranTerakhir?: BillingPembayaranItem;
+  idempotentReplay?: boolean;
+}
+
+export interface BillingSummaryStats {
+  totalTagihan: number;
+  jumlahBelumLunas: number;
+  jumlahLunas: number;
+  totalSisaPiutangPasien: number;
+  pendapatanHariIni: number;
+}
+
+export interface QueryBillingTagihanParams {
+  page?: number;
+  limit?: number;
+  search?: string;
+  statusBilling?: StatusBillingTagihan | "";
+  tanggalDari?: string;
+  tanggalSampai?: string;
+  unitId?: number;
+  sortBy?: "id" | "noBilling" | "totalNetto" | "sisaTagihanPasien" | "updatedAt";
+  sortType?: "ASC" | "DESC";
+}
+
+export interface PostBillingTindakanPayload {
+  items: Array<{
+    tindakanId: number;
+    qty?: number;
+    dokterPelaksanaId?: number;
+    diskonNominal?: number;
+    overridePorsiPenjamin?: number;
+    keterangan?: string;
+  }>;
+  expectedVersion?: number;
+  idempotencyKey?: string;
+}
+
+export interface PostBillingCustomItemPayload {
+  kategoriItem: KategoriBillingItem;
+  kodeItem?: string;
+  namaItem: string;
+  satuan?: string;
+  hargaSatuan: number;
+  qty?: number;
+  diskonNominal?: number;
+  overridePorsiPenjamin?: number;
+  keterangan?: string;
+  expectedVersion?: number;
+  idempotencyKey?: string;
+}
+
+export interface UpdateBillingSummaryPayload {
+  totalDiskonHeader?: number;
+  totalAdministrasi?: number;
+  isLocked?: boolean;
+  catatan?: string;
+  expectedVersion?: number;
+}
+
+export interface CreateBillingPembayaranPayload {
+  jenisTransaksi: JenisTransaksiBilling;
+  metodeBayar: MetodePembayaranBilling;
+  nominal: number;
+  uangDiterima?: number;
+  noReferensi?: string;
+  keterangan?: string;
+  idempotencyKey: string;
+  expectedVersion?: number;
+  billingItemIds?: number[];
 }

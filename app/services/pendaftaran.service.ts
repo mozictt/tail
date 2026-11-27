@@ -83,6 +83,7 @@ export const PendaftaranService = () => {
       page: safePage,
       limit: safeLimit,
       search: params?.search,
+      pasienId: params?.pasienId ? Number(params.pasienId) : undefined,
       tanggalDari: params?.tanggalDari,
       tanggalSampai: params?.tanggalSampai,
       jenisLayanan: params?.jenisLayanan,
@@ -91,6 +92,8 @@ export const PendaftaranService = () => {
       penjaminId: params?.penjaminId ? Number(params.penjaminId) : undefined,
       jenisPenjamin: params?.jenisPenjamin,
       statusKunjungan: params?.statusKunjungan,
+      excludeStatusKunjungan: params?.excludeStatusKunjungan,
+      statusPembayaran: params?.statusPembayaran,
       aktifSaja:
         typeof params?.aktifSaja === "boolean" ? params.aktifSaja : undefined,
       sortBy: params?.sortBy || "id",

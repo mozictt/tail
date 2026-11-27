@@ -21,6 +21,10 @@ import { useSlugRoute } from "@/composables/useSlugRoute";
 import { useToast } from "@/composables/useToast";
 import { extractApiErrorMessage } from "@/utils/api-error.util";
 import {
+  evaluateLabHasilFlag,
+  hasLabParameterBounds,
+} from "@/utils/penunjang-lab-flag.util";
+import {
   calculateAgeLabel,
   FlagHasilLab,
   getFlagHasilLabBadgeClass,
@@ -190,66 +194,8 @@ const editGroupedItems = computed(() => {
   }));
 });
 
-const hasBounds = (bounds: {
-  nilaiMin: number | null;
-  nilaiMax: number | null;
-  kritisMin: number | null;
-  kritisMax: number | null;
-}): boolean =>
-  bounds.nilaiMin !== null ||
-  bounds.nilaiMax !== null ||
-  bounds.kritisMin !== null ||
-  bounds.kritisMax !== null;
-
-const evaluateClientFlag = (
-  rawVal: string,
-  tipeHasil: TipeHasilLab,
-  bounds: {
-    nilaiMin: number | null;
-    nilaiMax: number | null;
-    kritisMin: number | null;
-    kritisMax: number | null;
-    nilaiNormalText?: string | null;
-  },
-): FlagHasilLab | null => {
-  const trimmed = rawVal.trim();
-  if (!trimmed) return null;
-
-  if (tipeHasil === TipeHasilLab.NUMERIC) {
-    const num = Number(trimmed.replace(/,/g, "."));
-    if (Number.isFinite(num)) {
-      if (bounds.kritisMin !== null && num < bounds.kritisMin) {
-        return FlagHasilLab.CRITICAL_LOW;
-      }
-      if (bounds.kritisMax !== null && num > bounds.kritisMax) {
-        return FlagHasilLab.CRITICAL_HIGH;
-      }
-      if (bounds.nilaiMin !== null && num < bounds.nilaiMin) {
-        return FlagHasilLab.LOW;
-      }
-      if (bounds.nilaiMax !== null && num > bounds.nilaiMax) {
-        return FlagHasilLab.HIGH;
-      }
-      if (bounds.nilaiMin !== null || bounds.nilaiMax !== null) {
-        return FlagHasilLab.NORMAL;
-      }
-      if (!bounds.nilaiNormalText?.trim()) return null;
-    } else if (hasBounds(bounds)) {
-      return null;
-    }
-  }
-
-  const normalText = bounds.nilaiNormalText?.trim();
-  if (!normalText || normalText === "-") return null;
-  const tokens = normalText
-    .split(/[|/,]/)
-    .map((t) => t.trim().toLowerCase())
-    .filter(Boolean);
-  return tokens.includes(trimmed.toLowerCase()) ||
-    normalText.toLowerCase() === trimmed.toLowerCase()
-    ? FlagHasilLab.NORMAL
-    : FlagHasilLab.ABNORMAL;
-};
+const hasBounds = hasLabParameterBounds;
+const evaluateClientFlag = evaluateLabHasilFlag;
 
 const getPreviewInputKey = (
   tindakanId: number,

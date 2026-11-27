@@ -7,8 +7,10 @@ import type {
   CreateTarifLayananPayload,
   CreateTarifTindakanPayload,
   JenisTarif,
+  QueryKatalogTarifParams,
   QueryTarifParams,
   ResolveTarifParams,
+  TarifKatalogItem,
   TarifLayananItem,
   TarifOptionItem,
   TarifResolveResult,
@@ -144,6 +146,34 @@ export const TarifService = () => {
     return unwrapData<TarifResolveResult>(res);
   };
 
+  const getTarifKatalog = async (
+    params?: QueryKatalogTarifParams,
+  ): Promise<MasterPaginatedResponse<TarifKatalogItem>> => {
+    const safePage = Math.max(1, Number(params?.page ?? 1));
+    const safeLimit = Math.max(1, Math.min(100, Number(params?.limit ?? 25)));
+    const query = compactPayload({
+      page: safePage,
+      limit: safeLimit,
+      search: params?.search,
+      jenisTarif: params?.jenisTarif,
+      unitId: params?.unitId ? Number(params.unitId) : undefined,
+      penjaminId: params?.penjaminId ? Number(params.penjaminId) : undefined,
+      kelasId: params?.kelasId ? Number(params.kelasId) : undefined,
+      tanggal: params?.tanggal,
+    });
+
+    const res = await api<unknown>(`${BASE_ENDPOINT}/katalog`, {
+      method: "GET",
+      params: query,
+    });
+
+    return normalizePaginatedResponse<TarifKatalogItem>(
+      res,
+      safePage,
+      safeLimit,
+    );
+  };
+
   const createTarif = async (
     payload: CreateTarifTindakanPayload,
   ): Promise<TarifTindakanItem> => {
@@ -251,6 +281,7 @@ export const TarifService = () => {
   return {
     getTarif,
     getTarifOptions,
+    getTarifKatalog,
     getTarifById,
     resolveTarif,
     createTarif,

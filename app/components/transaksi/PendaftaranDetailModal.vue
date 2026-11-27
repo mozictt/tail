@@ -17,12 +17,18 @@ import {
   X,
   XCircle,
 } from "lucide-vue-next";
+import { KelasService } from "@/services/kelas.service";
 import { PendaftaranService } from "@/services/pendaftaran.service";
 import { useAuthStore } from "@/stores/auth";
 import { useCompanyProfileStore } from "@/stores/company-profile";
 import { useDate } from "@/composables/useDate";
 import { useToast } from "@/composables/useToast";
 import { extractApiErrorMessage } from "@/utils/api-error.util";
+import {
+  compareBedKelasWithHak,
+  getPrimaryPenjaminInfo,
+  resolveDokterDisplayLabel,
+} from "@/utils/pendaftaran-mutasi.util";
 import { getVisitPenjaminList } from "@/utils/pendaftaran-penjamin.util";
 import {
   printNomorAntreanVisit,
@@ -33,7 +39,6 @@ import {
   CARA_KELUAR_PASIEN_OPTIONS,
   CARA_MASUK_PASIEN_OPTIONS,
   formatDurasiMenitLabel,
-  formatNamaGelarDokter,
   getJenisLayananBadgeClass,
   getJenisPenjaminBadgeClass,
   getOptionLabel,
@@ -46,7 +51,7 @@ import {
   JENIS_PENJAMIN_OPTIONS,
   JENIS_PERPINDAHAN_UNIT_OPTIONS,
   STATUS_KUNJUNGAN_OPTIONS,
-  type PendaftaranDokterSummary,
+  type KelasOptionItem,
   type PendaftaranItem,
 } from "@/types/simrs";
 
@@ -72,6 +77,7 @@ const emit = defineEmits<{
 }>();
 
 const pendaftaranService = PendaftaranService();
+const kelasService = KelasService();
 const authStore = useAuthStore();
 const companyProfileStore = useCompanyProfileStore();
 const { formatDate, formatDateTime } = useDate();
@@ -79,8 +85,21 @@ const { showToast } = useToast();
 
 const loading = ref(false);
 const detail = ref<PendaftaranItem | null>(null);
+const kelasOptions = ref<KelasOptionItem[]>([]);
 
 const penjaminEntries = computed(() => getVisitPenjaminList(detail.value));
+
+const kelasComparison = computed(() => {
+  if (!detail.value?.kelasSaatIni) return null;
+  const primary = getPrimaryPenjaminInfo(detail.value);
+  return compareBedKelasWithHak({
+    bedKelasId: detail.value.kelasSaatIniId ?? detail.value.kelasSaatIni.id,
+    bedKelas: detail.value.kelasSaatIni,
+    hakKelasId: primary.kelasHakId,
+    hakKelas: primary.kelasHak,
+    kelasOptions: kelasOptions.value,
+  });
+});
 
 const hasQueueNumber = computed(() =>
   Boolean(
@@ -120,14 +139,8 @@ const canCancelRanap = computed(() =>
   Boolean(canAct.value && detail.value && isInpatientLayanan(detail.value.jenisLayananSaatIni)),
 );
 
-const formatDokter = (d?: PendaftaranDokterSummary | null): string => {
-  if (!d) return "-";
-  return (
-    d.namaTampilan ||
-    formatNamaGelarDokter(d.gelarDepan, d.penduduk?.namaLengkap, d.gelarBelakang) ||
-    d.kodeDokter
-  );
-};
+const formatDokter = (d?: Parameters<typeof resolveDokterDisplayLabel>[0]): string =>
+  resolveDokterDisplayLabel(d) || "-";
 
 watch(
   () => [props.show, props.pendaftaranId] as const,
@@ -138,7 +151,20 @@ watch(
     }
     loading.value = true;
     try {
-      detail.value = await pendaftaranService.getPendaftaranById(id);
+      const [detailRes, kelasRes] = await Promise.allSettled([
+        pendaftaranService.getPendaftaranById(id),
+        kelasOptions.value.length > 0
+          ? Promise.resolve(kelasOptions.value)
+          : kelasService.getKelasOptions(),
+      ]);
+      if (detailRes.status === "fulfilled") {
+        detail.value = detailRes.value;
+      } else {
+        throw detailRes.reason;
+      }
+      if (kelasRes.status === "fulfilled") {
+        kelasOptions.value = kelasRes.value;
+      }
     } catch (err: unknown) {
       showToast(extractApiErrorMessage(err, "Gagal memuat detail pendaftaran"), "error");
       emit("close");
@@ -349,11 +375,21 @@ watch(
               </div>
               <div>
                 <span class="text-base-content/50 block">Bed / Kelas Saat Ini</span>
-                <span v-if="detail.bedSaatIni" class="font-bold inline-flex items-center gap-1">
-                  <BedDouble class="w-3.5 h-3.5 text-primary" />
-                  {{ detail.bedSaatIni.kode }} — {{ detail.bedSaatIni.nama }}
-                  <template v-if="detail.kelasSaatIni"> ({{ detail.kelasSaatIni.nama }})</template>
-                </span>
+                <div v-if="detail.bedSaatIni" class="space-y-1">
+                  <span class="font-bold inline-flex items-center gap-1 flex-wrap">
+                    <BedDouble class="w-3.5 h-3.5 text-primary shrink-0" />
+                    <span>{{ detail.bedSaatIni.kode }} — {{ detail.bedSaatIni.nama }}</span>
+                    <template v-if="detail.kelasSaatIni"> ({{ detail.kelasSaatIni.nama }})</template>
+                  </span>
+                  <div v-if="kelasComparison?.badgeLabel">
+                    <span
+                      class="inline-block text-[10px] font-bold px-1.5 py-0.5 rounded border"
+                      :class="kelasComparison.badgeClass"
+                    >
+                      {{ kelasComparison.badgeLabel }}
+                    </span>
+                  </div>
+                </div>
                 <span v-else class="text-base-content/50">-</span>
               </div>
               <div>
@@ -445,7 +481,7 @@ watch(
                 </div>
 
                 <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-base-content/60">
-                  <span class="inline-flex items-center gap-1">
+                  <span class="inline-flex items-center gap-1 flex-wrap">
                     <Clock class="w-3 h-3" />
                     Masuk: {{ formatDateTime(hist.waktuMasuk) }}
                     <template v-if="hist.waktuKeluar">
@@ -456,6 +492,13 @@ watch(
                     </template>
                   </span>
                   <span v-if="hist.alasan" class="italic">{{ hist.alasan }}</span>
+                </div>
+
+                <div
+                  v-if="hist.catatan"
+                  class="text-[11px] text-base-content/75 bg-base-200/40 rounded-lg px-2.5 py-1.5 whitespace-pre-line border border-base-content/5"
+                >
+                  {{ hist.catatan }}
                 </div>
               </div>
             </div>
