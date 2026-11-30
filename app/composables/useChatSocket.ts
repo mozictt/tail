@@ -116,6 +116,9 @@ export const useChatSocket = () => {
    */
   const connect = async (): Promise<void> => {
     if (socket.value?.connected) return
+    try {
+      await authStore.ensureValidToken()
+    } catch {}
     if (!authStore.token) {
       connectionError.value = 'Tidak ada token autentikasi'
       console.error('[ChatSocket] Tidak ada token autentikasi')

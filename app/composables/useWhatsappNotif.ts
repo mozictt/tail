@@ -30,6 +30,9 @@ export const useWhatsappNotif = () => {
   };
 
   const fetchUnread = async () => {
+    if (!authStore.isLoggedIn || !authStore.token || authStore.loggingOut) {
+      return;
+    }
     try {
       const connected = await checkSessionConnection();
       if (!connected) {

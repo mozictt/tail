@@ -1,6 +1,13 @@
+import { isRefreshRejectedError } from "@/utils/api-error.util";
+
 export default defineNuxtRouteMiddleware(async (to, from) => { 
 
   const auth = useAuthStore();
+
+  // Sinkronkan cookie terbaru saat navigasi client (mis. tab lain baru refresh/logout)
+  if (import.meta.client) {
+    auth.syncCookies();
+  }
   
   // ✅ PUBLIC ROUTES — tidak memerlukan autentikasi
   const publicPages = ["/login", "/register", "/forbidden"]; 
@@ -19,15 +26,19 @@ export default defineNuxtRouteMiddleware(async (to, from) => {
   if (auth.isTokenExpired(auth.token)) {
     if (!auth.refreshToken) {
       // Tidak ada refresh token → paksa logout
-      auth.clearAllCookies();
+      auth.resetLocalSession();
       return navigateTo("/login");
     }
     try {
       await auth.refreshTokenAsync();
-    } catch (err) {
-      // Refresh token juga expired → paksa logout ke halaman login
-      auth.clearAllCookies();
-      return navigateTo("/login");
+    } catch (err: any) {
+      // Hanya hapus sesi jika refresh token memang ditolak (400/401/403),
+      // pertahankan cookie jika error jaringan sementara atau server 5xx
+      if (isRefreshRejectedError(err)) {
+        auth.resetLocalSession();
+        return navigateTo("/login");
+      }
+      console.warn("Gagal refresh token sementara di middleware:", err);
     }
   }
 

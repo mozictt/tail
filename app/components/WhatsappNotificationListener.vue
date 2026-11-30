@@ -190,6 +190,9 @@ const triggerIncomingNotification = (msg: any) => {
 };
 
 const checkNewIncomingMessages = async () => {
+  if (!authStore.isLoggedIn || !authStore.token || authStore.loggingOut) {
+    return;
+  }
   try {
     // Jalankan request getMessageLogs hanya ketika sesi WhatsApp terhubung (konek)
     const isConnected = await checkSessionConnection();
@@ -225,8 +228,10 @@ const checkNewIncomingMessages = async () => {
 };
 
 onMounted(() => {
-  fetchContactsCache();
-  checkNewIncomingMessages();
+  if (authStore.isLoggedIn && authStore.token) {
+    fetchContactsCache();
+    checkNewIncomingMessages();
+  }
   globalMsgPollTimer = setInterval(checkNewIncomingMessages, 4000);
 });
 

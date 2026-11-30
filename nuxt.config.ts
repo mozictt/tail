@@ -3,6 +3,10 @@ export default defineNuxtConfig({
 
   devtools: { enabled: true },
 
+  experimental: {
+    asyncContext: true,
+  },
+
   build: {
     transpile: ["@vuepic/vue-datepicker"]
   },

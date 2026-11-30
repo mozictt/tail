@@ -304,6 +304,11 @@ export const useUploadQueueStore = defineStore('uploadQueue', () => {
       for (let chunkIndex = 0; chunkIndex < totalChunks; chunkIndex++) {
         if (task.status === 'canceled') return;
 
+        // Pastikan access token valid sebelum mengirim setiap chunk
+        try {
+          await auth.ensureValidToken();
+        } catch {}
+
         const start = chunkIndex * CHUNK_SIZE_BYTES;
         const end = Math.min(start + CHUNK_SIZE_BYTES, task.file.size);
         const chunkBlob = task.file.slice(start, end);
@@ -350,6 +355,9 @@ export const useUploadQueueStore = defineStore('uploadQueue', () => {
       task.progress = 100;
     } else {
       // File kecil (<= 10MB)
+      try {
+        await auth.ensureValidToken();
+      } catch {}
       await uploadDirectFile(task);
     }
   };

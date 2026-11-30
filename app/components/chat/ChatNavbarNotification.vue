@@ -242,6 +242,8 @@ watch(
   (token) => {
     if (token) {
       setupSocketAndFetch()
+    } else {
+      chatSocket.disconnect()
     }
   }
 )

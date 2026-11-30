@@ -1,5 +1,6 @@
 import { defineStore } from "pinia";
-import { useRuntimeConfig, navigateTo, useCookie } from "#app";
+import { nextTick } from "vue";
+import { useRuntimeConfig, navigateTo, useCookie, useRequestURL } from "#app";
 import { useTenantMasterStore } from "@/stores/tenantMaster";
 import { useMenuStore } from "@/stores/menu";
 import { useCompanyProfileStore } from "@/stores/company-profile";
@@ -8,36 +9,58 @@ import { isSuperAdminRole } from "@/utils/role.util";
 
 const COOKIE_MAX_AGE = 60 * 60 * 24 * 7; // 7 hari dalam detik
 
+const getIsHttps = (): boolean => {
+  if (import.meta.client) {
+    return window.location.protocol === "https:";
+  }
+  try {
+    return useRequestURL({ xForwardedProto: true }).protocol === "https:";
+  } catch {
+    return false;
+  }
+};
+
 const getCookieOptions = () => ({
   maxAge: COOKIE_MAX_AGE,
   path: "/",
   sameSite: "lax" as const,
-  secure: process.env.NODE_ENV === "production",
+  secure: getIsHttps(),
 });
 
+const parseImpersonatorCookie = (val: unknown) => {
+  if (!val) return null;
+  try {
+    return typeof val === "string" ? JSON.parse(val) : val;
+  } catch {
+    return null;
+  }
+};
+
+const createAuthError = (message: string, statusCode = 401) => {
+  const err = new Error(message) as Error & { statusCode?: number };
+  err.statusCode = statusCode;
+  return err;
+};
+
 export const useAuthStore = defineStore("auth", {
-  state: () => ({
-    token: useCookie<string | null>("token", getCookieOptions()).value || null,
-    refreshToken: useCookie<string | null>("refreshToken", getCookieOptions()).value || null,
-    id_user: useCookie<string | null>("id_user", getCookieOptions()).value || null,
-    id_role: useCookie<string | null>("id_role", getCookieOptions()).value || null,
-    role: useCookie<string | null>("role", getCookieOptions()).value || null,
-    username: useCookie<string | null>("username", getCookieOptions()).value || null,
-    slug: useCookie<string | null>("slug", getCookieOptions()).value || null,
-    tenant_id: useCookie<string | null>("tenant_id", getCookieOptions()).value || null,
-    isMasterTenant: String(useCookie("is_master_tenant", getCookieOptions()).value) === "true",
-    isImpersonated: String(useCookie("is_impersonated", getCookieOptions()).value) === "true",
-    impersonator: (() => {
-      const val = useCookie<any>("impersonator_info", getCookieOptions()).value;
-      if (!val) return null;
-      try {
-        return typeof val === "string" ? JSON.parse(val) : val;
-      } catch {
-        return null;
-      }
-    })(),
-    refreshing: null as Promise<any> | null,
-  }),
+  state: () => {
+    const opts = getCookieOptions();
+    return {
+      token: useCookie<string | null>("token", opts).value || null,
+      refreshToken: useCookie<string | null>("refreshToken", opts).value || null,
+      id_user: useCookie<string | null>("id_user", opts).value || null,
+      id_role: useCookie<string | null>("id_role", opts).value || null,
+      role: useCookie<string | null>("role", opts).value || null,
+      username: useCookie<string | null>("username", opts).value || null,
+      slug: useCookie<string | null>("slug", opts).value || null,
+      tenant_id: useCookie<string | null>("tenant_id", opts).value || null,
+      isMasterTenant: String(useCookie("is_master_tenant", opts).value) === "true",
+      isImpersonated: String(useCookie("is_impersonated", opts).value) === "true",
+      impersonator: parseImpersonatorCookie(useCookie<any>("impersonator_info", opts).value),
+      refreshing: null as Promise<string> | null,
+      loggingOut: null as Promise<any> | null,
+    };
+  },
 
   getters: {
     userRole: (state) => state.role || "guest",
@@ -49,22 +72,17 @@ export const useAuthStore = defineStore("auth", {
   actions: {
     syncCookies() {
       const opts = getCookieOptions();
-      this.token = useCookie("token", opts).value || null;
-      this.refreshToken = useCookie("refreshToken", opts).value || null;
-      this.id_user = useCookie("id_user", opts).value || null;
-      this.id_role = useCookie("id_role", opts).value || null;
-      this.role = useCookie("role", opts).value || null;
-      this.username = useCookie("username", opts).value || null;
-      this.slug = useCookie("slug", opts).value || null;
-      this.tenant_id = useCookie("tenant_id", opts).value || null;
+      this.token = useCookie<string | null>("token", opts).value || null;
+      this.refreshToken = useCookie<string | null>("refreshToken", opts).value || null;
+      this.id_user = useCookie<string | null>("id_user", opts).value || null;
+      this.id_role = useCookie<string | null>("id_role", opts).value || null;
+      this.role = useCookie<string | null>("role", opts).value || null;
+      this.username = useCookie<string | null>("username", opts).value || null;
+      this.slug = useCookie<string | null>("slug", opts).value || null;
+      this.tenant_id = useCookie<string | null>("tenant_id", opts).value || null;
       this.isMasterTenant = String(useCookie("is_master_tenant", opts).value) === "true";
       this.isImpersonated = String(useCookie("is_impersonated", opts).value) === "true";
-      const impCookie = useCookie("impersonator_info", opts).value;
-      this.impersonator = impCookie
-        ? typeof impCookie === "string"
-          ? JSON.parse(impCookie)
-          : impCookie
-        : null;
+      this.impersonator = parseImpersonatorCookie(useCookie<any>("impersonator_info", opts).value);
     },
 
     saveCookies() {
@@ -85,6 +103,7 @@ export const useAuthStore = defineStore("auth", {
     },
 
     clearAllCookies() {
+      const opts = getCookieOptions();
       const cookieKeys = [
         "token",
         "refreshToken",
@@ -103,14 +122,15 @@ export const useAuthStore = defineStore("auth", {
       ];
 
       for (const key of cookieKeys) {
-        const cookie = useCookie(key, { path: "/" });
+        const cookie = useCookie(key, opts);
         cookie.value = null;
       }
 
-      if (process.client) {
+      if (import.meta.client) {
         const cookies = document.cookie.split(";");
         for (let i = 0; i < cookies.length; i++) {
           const cookie = cookies[i];
+          if (!cookie) continue;
           const eqPos = cookie.indexOf("=");
           const name = eqPos > -1 ? cookie.substring(0, eqPos).trim() : cookie.trim();
           if (name) {
@@ -121,20 +141,74 @@ export const useAuthStore = defineStore("auth", {
       }
     },
 
+    resetLocalSession() {
+      this.token = null;
+      this.refreshToken = null;
+      this.role = null;
+      this.id_role = null;
+      this.username = null;
+      this.id_user = null;
+      this.slug = null;
+      this.tenant_id = null;
+      this.isMasterTenant = false;
+      this.isImpersonated = false;
+      this.impersonator = null;
+
+      try {
+        const masterStore = useTenantMasterStore();
+        masterStore.clearTargetTenant();
+
+        const menuStore = useMenuStore();
+        if (typeof menuStore.$reset === "function") {
+          menuStore.$reset();
+        }
+
+        const companyProfileStore = useCompanyProfileStore();
+        if (typeof companyProfileStore.$reset === "function") {
+          companyProfileStore.$reset();
+        }
+
+        const settingsStore = useTenantSettingsStore();
+        settingsStore.clearSettings();
+      } catch (e) {
+        console.error("Error resetting stores on logout:", e);
+      }
+
+      this.clearAllCookies();
+    },
+
     isTokenExpired(token: string | null) {
       if (!token) return true;
       try {
         const payloadBase64 = token.split(".")[1];
         if (!payloadBase64) return true;
-        // Fix base64url format
-        const base64 = payloadBase64.replace(/-/g, "+").replace(/_/g, "/");
-        const payloadJson = atob(base64);
+        // Fix base64url format & padding, serta dekode UTF-8 secara aman
+        let base64 = payloadBase64.replace(/-/g, "+").replace(/_/g, "/");
+        const pad = base64.length % 4;
+        if (pad) {
+          base64 += "=".repeat(4 - pad);
+        }
+        const binary = atob(base64);
+        const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+        const payloadJson = new TextDecoder().decode(bytes);
         const payload = JSON.parse(payloadJson);
+        if (typeof payload.exp !== "number") return true;
         const now = Math.floor(Date.now() / 1000);
         return payload.exp < now + 15; // Buffer 15 detik agar refresh token terjadi SEBELUM hit API jika hampir expired
       } catch {
         return true;
       }
+    },
+
+    async ensureValidToken(): Promise<string | null> {
+      if (import.meta.client) {
+        this.syncCookies();
+      }
+      if (!this.token) return null;
+      if (this.isTokenExpired(this.token)) {
+        return await this.refreshTokenAsync();
+      }
+      return this.token;
     },
 
     async login(usernameInput: string, passwordInput: string) {
@@ -171,9 +245,10 @@ export const useAuthStore = defineStore("auth", {
 
         // ✅ Reset target tenant cookies jika pengguna baru adalah non-master
         if (!this.isMasterTenant) {
-          useCookie("target_tenant_id").value = null;
-          useCookie("target_tenant_name").value = null;
-          useCookie("target_tenant_slug").value = null;
+          const resetOpts = { path: "/" };
+          useCookie("target_tenant_id", resetOpts).value = null;
+          useCookie("target_tenant_name", resetOpts).value = null;
+          useCookie("target_tenant_slug", resetOpts).value = null;
         }
 
         return true;
@@ -183,44 +258,100 @@ export const useAuthStore = defineStore("auth", {
       }
     },
 
-    async refreshTokenAsync() {
+    async refreshTokenAsync(failedToken?: string | null): Promise<string> {
       const config = useRuntimeConfig();
+      const opts = getCookieOptions();
+
+      // Tangkap referensi cookie sebelum await agar tetap aman di SSR maupun client
+      const ssrTokenCookie = useCookie<string | null>("token", opts);
+      const ssrRefreshCookie = useCookie<string | null>("refreshToken", opts);
+      const ssrUserIdCookie = useCookie<string | null>("id_user", opts);
 
       if (this.refreshing) return this.refreshing;
 
+      const executeRefresh = async (): Promise<string> => {
+        if (this.loggingOut) {
+          throw createAuthError("Sesi sedang diakhiri", 401);
+        }
+
+        // Di client, baca langsung dari document.cookie agar selalu mendapat hasil update tab lain
+        const latestToken = import.meta.client
+          ? useCookie<string | null>("token", opts).value || null
+          : ssrTokenCookie.value || null;
+        const latestRefreshToken = import.meta.client
+          ? useCookie<string | null>("refreshToken", opts).value || null
+          : ssrRefreshCookie.value || null;
+        const latestUserId = import.meta.client
+          ? useCookie<string | null>("id_user", opts).value || null
+          : ssrUserIdCookie.value || null;
+
+        // Jika token di cookie sudah diperbarui oleh tab/request lain dan belum expired, pakai langsung
+        const isDifferentFromFailed = !failedToken || (latestToken && latestToken !== failedToken);
+        if (latestToken && isDifferentFromFailed && !this.isTokenExpired(latestToken)) {
+          if (import.meta.client) {
+            this.syncCookies();
+          } else {
+            this.token = latestToken;
+            this.refreshToken = latestRefreshToken ?? this.refreshToken;
+          }
+          return latestToken;
+        }
+
+        const activeRefreshToken = latestRefreshToken || this.refreshToken;
+        const activeUserId = latestUserId || this.id_user;
+
+        if (!activeRefreshToken) {
+          throw createAuthError("Refresh token tidak tersedia", 401);
+        }
+
+        const res: any = await $fetch(
+          `${config.public.apiBase}/auth/refresh`,
+          {
+            method: "POST",
+            body: {
+              userId: activeUserId,
+              refreshToken: activeRefreshToken,
+            },
+          }
+        );
+
+        if (this.loggingOut) {
+          throw createAuthError("Sesi sedang diakhiri", 401);
+        }
+
+        // Backend mengembalikan { accessToken, refreshToken } langsung
+        // Fallback ke res.data untuk kompatibilitas respons yang terbungkus
+        const data = res?.data ?? res;
+        const newAccessToken = data?.accessToken;
+        const newRefreshToken = data?.refreshToken;
+
+        if (!newAccessToken) {
+          throw createAuthError("Refresh token gagal: accessToken tidak ditemukan pada respons", 401);
+        }
+
+        this.token = newAccessToken;
+        this.refreshToken = newRefreshToken ?? activeRefreshToken;
+
+        if (import.meta.client) {
+          useCookie<string | null>("token", opts).value = this.token;
+          useCookie<string | null>("refreshToken", opts).value = this.refreshToken;
+          // Pastikan watcher useCookie menulis document.cookie sebelum Web Lock dilepas ke tab lain
+          await nextTick();
+        } else {
+          ssrTokenCookie.value = this.token;
+          ssrRefreshCookie.value = this.refreshToken;
+        }
+
+        return this.token;
+      };
+
       this.refreshing = (async () => {
         try {
-          const res: any = await $fetch(
-            `${config.public.apiBase}/auth/refresh`,
-            {
-              method: "POST",
-              body: {
-                userId: this.id_user,
-                refreshToken: this.refreshToken,
-              },
-            }
-          );
-
-          // Backend mengembalikan { accessToken, refreshToken } langsung
-          // Fallback ke res.data untuk kompatibilitas respons yang terbungkus
-          const data = res?.data ?? res;
-          const newAccessToken = data?.accessToken;
-          const newRefreshToken = data?.refreshToken;
-
-          if (!newAccessToken) {
-            throw new Error("Refresh token gagal: accessToken tidak ditemukan pada respons");
+          // Gunakan Web Locks API agar antar-tab antre dan tidak mengirim refreshToken yang sama bersamaan
+          if (import.meta.client && typeof navigator !== "undefined" && navigator.locks) {
+            return await navigator.locks.request("auth_refresh_token_lock", executeRefresh);
           }
-
-          this.token = newAccessToken;
-          this.refreshToken = newRefreshToken ?? this.refreshToken;
-
-          this.saveCookies();
-
-          return this.token;
-        } catch (error) {
-          // Reset state refresh agar tidak loop
-          this.refreshing = null;
-          throw error; // propagasi error ke caller (useApi)
+          return await executeRefresh();
         } finally {
           this.refreshing = null;
         }
@@ -332,62 +463,38 @@ export const useAuthStore = defineStore("auth", {
     },
 
     async logout() {
+      if (this.loggingOut) return this.loggingOut;
+
       const config = useRuntimeConfig();
+      const currentToken = this.token;
+      const currentRefreshToken = this.refreshToken;
+      const currentUserId = this.id_user;
 
-      try {
-        if (this.token) {
-          await $fetch(`${config.public.apiBase}/auth/logout`, {
-            method: "POST",
-            headers: {
-              Authorization: `Bearer ${this.token}`,
-            },
-            body: {
-              refreshToken: this.refreshToken,
-              userId: this.id_user,
-            },
-          });
-        }
-      } catch (error) {
-        console.error("Logout API error:", error);
-      } finally {
-        this.token = null;
-        this.refreshToken = null;
-        this.role = null;
-        this.id_role = null;
-        this.username = null;
-        this.id_user = null;
-        this.slug = null;
-        this.tenant_id = null;
-        this.isMasterTenant = false;
-        this.isImpersonated = false;
-        this.impersonator = null;
-
-        // ✅ Reset Pinia Stores
+      this.loggingOut = (async () => {
         try {
-          const masterStore = useTenantMasterStore();
-          masterStore.clearTargetTenant();
-
-          const menuStore = useMenuStore();
-          if (typeof menuStore.$reset === "function") {
-            menuStore.$reset();
+          if (currentToken) {
+            await $fetch(`${config.public.apiBase}/auth/logout`, {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${currentToken}`,
+              },
+              body: {
+                refreshToken: currentRefreshToken,
+                userId: currentUserId,
+              },
+            });
           }
-
-          const companyProfileStore = useCompanyProfileStore();
-          if (typeof companyProfileStore.$reset === "function") {
-            companyProfileStore.$reset();
-          }
-
-          const settingsStore = useTenantSettingsStore();
-          settingsStore.clearSettings();
-        } catch (e) {
-          console.error("Error resetting stores on logout:", e);
+        } catch (error) {
+          console.error("Logout API error:", error);
+        } finally {
+          this.resetLocalSession();
+          this.loggingOut = null;
         }
-
-        // ✅ Hapus SEMUA cookie secara total
-        this.clearAllCookies();
 
         return navigateTo("/login");
-      }
+      })();
+
+      return this.loggingOut;
     },
   },
 });

@@ -246,14 +246,18 @@ export const useChatService = () => {
    * Body: multipart/form-data { file: File }
    * Response: { url: string, fileName: string, originalName: string, mimeType: string, size: number }
    */
-  const uploadAttachment = (
+  const uploadAttachment = async (
     file: File,
     onProgress?: (percent: number) => void,
   ): Promise<{ url: string; fileName: string; originalName: string; mimeType: string; size: number }> => {
-    return new Promise((resolve, reject) => {
-      const config = useRuntimeConfig()
-      const authStore = useAuthStore()
+    const config = useRuntimeConfig()
+    const authStore = useAuthStore()
 
+    try {
+      await authStore.ensureValidToken()
+    } catch {}
+
+    return new Promise((resolve, reject) => {
       const formData = new FormData()
       formData.append('file', file)
 
